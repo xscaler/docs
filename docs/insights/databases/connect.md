@@ -110,6 +110,21 @@ The agent connects like any other client, so the database must accept it:
 | **Google Cloud SQL** | Over **private IP**: the agent's VPC must be peered with the instance's. Over **public IP**: add the agent's egress IP to **Authorized networks**. |
 | **Azure Flexible Server** | With **private access (VNet)**: the agent must run in or be peered with that VNet. With **public access**: add a **firewall rule** for the agent's egress IP. |
 
+### 1d. Turn on SSL for managed databases
+
+On RDS, Aurora, Cloud SQL and Azure, the agent should connect over SSL. Make
+sure the service accepts SSL connections only, then choose **TLS: Require** in
+the wizard:
+
+| Hosting | Setting |
+|---|---|
+| **AWS RDS** | Set `rds.force_ssl` to `1` in the instance's parameter group (the default from PostgreSQL 15). |
+| **Amazon Aurora** | Set `rds.force_ssl` to `1` in the cluster's parameter group. |
+| **Google Cloud SQL** | Under **Connections → Security**, set **SSL mode** to **Allow only SSL connections**. |
+| **Azure Flexible Server** | Keep the `require_secure_transport` server parameter `ON` (the default). |
+
+### Check the connection
+
 Before moving on, you can check everything from a machine in the agent's
 network:
 
@@ -195,7 +210,7 @@ Tell the agent how to reach the database.
 |---|---|
 | **Endpoint** | `host:port`, **as your applications connect to it**, for example `shop-pg.data.svc:5432` or the RDS endpoint. Using the same host name lets xScaler join your applications' database spans to this database. |
 | **Name** | How the database appears in xScaler: lowercase letters, digits and `-`. Suggested from the endpoint. |
-| **TLS** | **Require** if the server uses TLS (the default on RDS, Aurora, Cloud SQL and Azure). **Off** for a server without TLS. |
+| **TLS** | **Require** for RDS, Aurora, Cloud SQL and Azure, and for any server that has TLS ([turn on SSL](#1d-turn-on-ssl-for-managed-databases) first). **Off** only for a self-hosted or in-cluster server without TLS. |
 | **Environment** | Optional. Defaults to the agent's environment. |
 | **Connect to database** | The database the agent logs in to, where you created `pg_stat_statements` in Step 1 |
 | **Databases to monitor** | Optional. Leave empty to monitor every database on the server. |
@@ -352,7 +367,7 @@ When the agent reports an error, **Verify** shows it with advice. The common one
 
 | Error contains | Cause | Fix |
 |---|---|---|
-| `SSL is not enabled on the server` | **TLS** is **Require** but the server has no TLS | Connect again with **TLS** set to **Off** |
+| `SSL is not enabled on the server` | **TLS** is **Require** but the server has no TLS | Turn on SSL on the server ([1d](#1d-turn-on-ssl-for-managed-databases) for managed databases), or for a self-hosted server without TLS, connect again with **TLS** set to **Off** |
 | `certificate`, `x509` or `tls:` | The TLS handshake failed | Check the server's certificate, or set **TLS** to **Off** if the server doesn't use TLS |
 | `password authentication failed` | The password was refused | Check the user exists with that password (Step 1b), or the password in the Kubernetes Secret |
 | `no pg_hba.conf entry` | The server refuses the agent's address | Allow it in `pg_hba.conf`, or the managed service's network rules (Step 1c) |
