@@ -184,6 +184,15 @@ const sidebars: SidebarsConfig = {
         'insights/snapshots',
         {
           type: 'category',
+          label: 'Databases',
+          collapsed: true,
+          link: { type: 'doc', id: 'insights/databases/databases' },
+          items: [
+            'insights/databases/connect-database',
+          ],
+        },
+        {
+          type: 'category',
           label: 'Alerting',
           collapsed: true,
           link: { type: 'doc', id: 'insights/alerting/alerting' },
