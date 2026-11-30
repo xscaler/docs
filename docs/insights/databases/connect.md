@@ -67,7 +67,7 @@ Otherwise, add it where your hosting keeps server settings:
 | **Kubernetes** | The PostgreSQL parameters of your operator or chart (the cluster resource's `postgresql.parameters`, the chart's extra configuration, or the mounted `postgresql.conf`) | Yes, the operator or a rollout restarts the pods |
 | **AWS RDS / Aurora** | The `shared_preload_libraries` parameter of the instance's (RDS) or cluster's (Aurora) **parameter group**. Default parameter groups can't be edited: create a custom one, set it there and attach it. | Yes, reboot the instance |
 | **Google Cloud SQL** | Nothing: Cloud SQL loads it already. | No |
-| **Azure Flexible Server** | Two **server parameters**: add `PG_STAT_STATEMENTS` to `azure.extensions` (the allow-list), and keep `pg_stat_statements` in `shared_preload_libraries`. | Only if you changed `shared_preload_libraries` |
+| **Azure Flexible Server** | Three **server parameters**: add `PG_STAT_STATEMENTS` to `azure.extensions` (the allow-list), keep `pg_stat_statements` in `shared_preload_libraries`, and set `pg_stat_statements.track` to `TOP`. Azure's default for it, `NONE`, records no statements, so the Queries tab would stay empty. | Only if you changed `shared_preload_libraries` |
 
 :::tip[I/O timing]
 Set `track_io_timing = on` as well (a database flag on Cloud SQL, a server
@@ -167,8 +167,13 @@ that the cluster can reach over the network.
 ### VM or bare metal: use a host agent
 
 Deploy a host agent from **Fleet → Deploy agent** on the database server, or on
-any host that can reach it. It appears in the wizard's **Agent** list once it has
-connected.
+any host that can reach it. Choose **Linux** to install it as a package, or
+**Docker** to run it as a container. It appears in the wizard's **Agent** list
+once it has connected.
+
+The same works for a managed database: a host agent in its network (for
+example a VM in the same Azure subscription, allowed through the server's
+firewall) can connect it instead of a cluster's database agent.
 
 ---
 
@@ -223,6 +228,12 @@ Tell the agent how to reach the database.
 | **Namespace** | Where the database's pods run. Defaults to the endpoint's namespace. |
 | **Pod name prefix** | The database's pods are named `<prefix>-…`. Used for their CPU and memory from the Kubernetes integration. Defaults to the Service name; operators such as CloudNativePG name pods after the cluster instead. |
 | **Monitor every member** | On for an HA cluster with numbered pods (`<prefix>-1`, `<prefix>-2`, …): the agent finds each member, primary and replicas, as they come and go. Off monitors the endpoint alone, for a database whose pods aren't numbered (a Deployment). |
+
+**Self-hosted, with a host agent:**
+
+| Field | What to enter |
+|---|---|
+| **The agent runs on the database server** | On when the agent is installed on the database server itself, as a package or in a Docker container there. The database's page then shows the server's CPU and memory from the agent's host metrics. It turns itself on for an endpoint such as `localhost`, `host.docker.internal` or the agent's own host name. Off for an agent on another machine, whose CPU isn't the database's. |
 
 **Self-hosted, RDS, Aurora, Cloud SQL and Azure:**
 
@@ -290,17 +301,24 @@ Its page opens on **Overview**:
 
 ![The shop-pg Overview tab](/img/databases/08-instance-overview.png)
 
-**Queries** lists every statement `pg_stat_statements` has recorded. A
-statement appears after it has run while the agent was collecting, so a quiet
-database may take a few minutes to fill it.
+**Queries** lists the data statements `pg_stat_statements` has recorded:
+`SELECT`, `INSERT`, `UPDATE`, `DELETE` and `MERGE`. A statement appears after it
+has run while the agent was collecting, so a quiet database may take a few
+minutes to fill it.
+
+`BEGIN`, `COMMIT` and other statements count in the database's calls but aren't
+listed, because PostgreSQL keeps their text verbatim, passwords included. So
+the rows can add up to less than the calls above them.
 
 ![The shop-pg Queries tab](/img/databases/09-instance-queries.png)
 
 :::note[CPU and memory]
-For a database in Kubernetes, CPU and memory come from the Kubernetes
-integration's container metrics for the pods you named in **Pod name prefix**.
-For managed and self-hosted databases they need a cloud integration, which isn't
-available yet, so those cards stay empty.
+- **Kubernetes:** the Kubernetes integration's container metrics for the pods
+  you named in **Pod name prefix**.
+- **Self-hosted:** the server's, from the host agent's host metrics, when
+  **The agent runs on the database server** is on.
+- **RDS, Aurora, Cloud SQL and Azure:** they need a cloud integration, which
+  isn't available yet, so those cards stay empty.
 :::
 
 ---
@@ -393,7 +411,9 @@ but can't collect. Check that it can reach the endpoint (Step 1c) and that the
 monitoring user can log in, with the `psql` check from Step 1c.
 
 **Connected, but Queries is empty.** Query analytics may be off (run Connect
-again with it on), or the database hasn't run any statements yet. Check as the
+again with it on), or the database hasn't run any statements yet. On Azure,
+check that the `pg_stat_statements.track` server parameter is `TOP`
+([Step 1a](#1a-load-pg_stat_statements)). Check as the
 monitoring user, in the **Connect to database**:
 
 ```sql
