@@ -411,8 +411,8 @@ from the server (`logging_collector = on`, `log_directory` on the mount) and
 give the agent that directory.
 
 The agent starts at the end of the files, so lines from before you connected
-aren't sent. It remembers where it was while the server is up (in Docker, while
-its container is), so the agent restarting or picking up new configuration
+aren't sent. It remembers where it was (in Docker, for as long as its
+container exists), so the agent restarting or picking up new configuration
 doesn't lose lines written meanwhile.
 
 ### Server logs in Kubernetes
