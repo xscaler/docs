@@ -415,10 +415,29 @@ aren't sent. It remembers where it was while the server is up (in Docker, while
 its container is), so the agent restarting or picking up new configuration
 doesn't lose lines written meanwhile.
 
-:::note[Kubernetes and managed databases]
-A database in Kubernetes already shows its pods' logs in the **Logs** tab,
-through the Kubernetes integration. Logs from RDS, Aurora, Cloud SQL and Azure
-need a cloud integration, which isn't available yet.
+### Server logs in Kubernetes
+
+A database in Kubernetes needs nothing in the wizard: the Kubernetes
+integration's node agent reads its pods' logs. It reads PostgreSQL containers,
+those named `postgres` or `postgresql` (the official image's usual name,
+CloudNativePG's, Zalando's and Bitnami's), apart from the rest:
+
+- It joins each entry's `DETAIL`, `HINT` and `STATEMENT` lines to the entry, and
+  reads its level, session, user and database. CloudNativePG's JSON lines are
+  read the same way.
+- It replaces values with `?` before the lines leave the node, as above.
+- Each line keeps the time the container runtime gave it: exact, in UTC, to the
+  nanosecond, so the server's `log_timezone` doesn't matter.
+
+The database's **Logs** tab shows its pods' lines, and its **Events** tab adds
+the events above from them.
+
+A cluster deployed before this gets it when you run **Deploy agent** for the
+cluster again, which updates the node agent's configuration.
+
+:::note[Managed databases]
+Logs from RDS, Aurora, Cloud SQL and Azure need a cloud integration, which
+isn't available yet.
 :::
 
 ### Query plans (optional)
