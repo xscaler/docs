@@ -355,6 +355,12 @@ In the wizard's last step, turn on **Server logs** and choose:
   and Ubuntu). **JSON** is `log_destination = jsonlog`, PostgreSQL 15 or later.
 - **Log files:** the files on the server. The default is where the packages
   write: `/var/log/postgresql/*.log` for text, `*.json` for JSON.
+- **Log time zone:** PostgreSQL's `log_timezone`, which `SHOW log_timezone;`
+  gives. PostgreSQL writes each time with only the zone's abbreviation
+  (`IST`, `EST`), which alone could mean more than one zone; read in the zone
+  you enter, every line is at its exact instant, across daylight saving
+  changes too. The portal then shows it in whatever time zone you view it in.
+  If the zone you entered isn't the server's, the **Logs** tab says so.
 - **Keep values in the log:** off by default. The agent then replaces string
   and number literals, bound parameters, and the values PostgreSQL quotes in
   errors (`Key (email)=(…)`, `Failing row contains (…)`) with `?` before
@@ -363,12 +369,12 @@ In the wizard's last step, turn on **Server logs** and choose:
 
 The wizard then shows two things to run.
 
-**1. What PostgreSQL logs.** Times in UTC read back exactly; in any other
-`log_timezone` a line keeps the time the agent read it. Slow statements, lock
-waits and checkpoints are worth having:
+**1. What PostgreSQL logs.** The first line shows the zone to enter as **Log
+time zone**; the rest turn on slow statements, lock waits and checkpoints:
 
 ```sql
-ALTER SYSTEM SET log_timezone = 'UTC';
+SHOW log_timezone;
+
 ALTER SYSTEM SET log_min_duration_statement = '1s';
 ALTER SYSTEM SET log_lock_waits = on;
 ALTER SYSTEM SET log_checkpoints = on;
