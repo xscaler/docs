@@ -266,6 +266,7 @@ Choose what to collect, check the summary, and select **Connect database**.
 | **Query analytics** | The **Queries** tab: every statement's calls, latency, rows and I/O from `pg_stat_statements`, and session samples every 15 seconds. Needs the extension from Step 1. On by default. |
 | **Query plans** | Plans for the top queries, from `EXPLAIN` as the monitoring user. Needs an extra grant: see [Query plans](#query-plans-optional). |
 | **Table and index metrics** | Size, scans and vacuum per table and index. The number of series grows with your schema. |
+| **Server logs** | Self-hosted only, with **The agent runs on the database server** on. The **Logs** tab gets PostgreSQL's own log, and the **Events** tab its failed logins, refused connections, deadlocks, crashes and more. See [Server logs](#server-logs-self-hosted). |
 
 **Collector configuration** expands the exact configuration the agent will run,
 if you want to review it.
@@ -324,6 +325,120 @@ the rows can add up to less than the calls above them.
 ---
 
 ## Options
+
+### Server logs (self-hosted)
+
+With the agent on the database server, it can read PostgreSQL's log files. The
+database's **Logs** tab then shows the server's log, and its **Events** tab adds
+what the log records, at the second the server logged it (or as the minute it
+fell in, when a window holds more event lines than the tab reads):
+
+| Event | From the log line |
+|---|---|
+| **AuthenticationFailed** | `password authentication failed`, `no pg_hba.conf entry`, a login as a role that doesn't exist |
+| **ConnectionsRefused** | `sorry, too many clients already` |
+| **Deadlock** | `deadlock detected`, on its database |
+| **SlowLockWait** | `still waiting for … after … ms` (needs `log_lock_waits`) |
+| **CheckpointsTooFrequent** | `checkpoints are occurring too frequently` |
+| **BackendCrashed**, **CrashRecovery** | a server process killed, and the recovery after it |
+| **OutOfMemory** | `out of memory` |
+| **ShutdownRequested** | a smart, fast or immediate shutdown request |
+
+Counts are every line in each minute. The events are matched on PostgreSQL's
+English messages, so a server with `lc_messages` set to another language reports
+none of them.
+
+In the wizard's last step, turn on **Server logs** and choose:
+
+- **Log format:** **Text** is PostgreSQL's default format with the packages'
+  line prefix (`%m [%p] ` upstream and on RHEL, `%m [%p] %q%u@%d ` on Debian
+  and Ubuntu). **JSON** is `log_destination = jsonlog`, PostgreSQL 15 or later.
+- **Log files:** the files on the server. The default is where the packages
+  write: `/var/log/postgresql/*.log` for text, `*.json` for JSON.
+- **Log time zone:** PostgreSQL's `log_timezone`, which `SHOW log_timezone;`
+  gives. PostgreSQL writes each time with only the zone's abbreviation
+  (`IST`, `EST`), which alone could mean more than one zone; read in the zone
+  you enter, every line is at its exact instant, across daylight saving
+  changes too. The portal then shows it in whatever time zone you view it in.
+  If the zone you entered isn't the server's, the **Logs** tab says so.
+- **Keep values in the log:** off by default. The agent then replaces string
+  and number literals, bound parameters, and the values PostgreSQL quotes in
+  errors (`Key (email)=(…)`, `Failing row contains (…)`) with `?` before
+  anything leaves the server. Turn it on only if your policy allows statement
+  values in your logs.
+
+The wizard then shows two things to run.
+
+**1. What PostgreSQL logs.** The first line shows the zone to enter as **Log
+time zone**; the rest turn on slow statements, lock waits and checkpoints:
+
+```sql
+SHOW log_timezone;
+
+ALTER SYSTEM SET log_min_duration_statement = '1s';
+ALTER SYSTEM SET log_lock_waits = on;
+ALTER SYSTEM SET log_checkpoints = on;
+ALTER SYSTEM SET log_autovacuum_min_duration = '1min';
+SELECT pg_reload_conf();
+```
+
+For JSON it also sets `logging_collector`, `log_destination = 'jsonlog'`,
+`log_directory` and `log_file_mode = '0640'`. Turning on `logging_collector`
+needs a restart.
+
+**2. Let the agent read the files.** The agent runs as its own user, and can't
+read the log until it is given access:
+
+- **Package install:** the log directory's group can read its files (`adm` on
+  Debian and Ubuntu). Add the agent's user to it:
+
+  ```bash
+  sudo usermod -aG "$(stat -c %G /var/log/postgresql)" xscaler-collector \
+    && sudo systemctl restart xscaler-collector
+  ```
+
+- **Docker:** run the install command again with `--read-logs` and the
+  directory. The agent's container then mounts it read-only with the
+  directory's group:
+
+  ```bash
+  curl -fsSL https://get.xscalerlabs.com/install.sh | sh -s -- \
+    --token <enrollment-token> --platform docker --read-logs /var/log/postgresql
+  ```
+
+If PostgreSQL itself runs in a container, write its log to a directory mounted
+from the server (`logging_collector = on`, `log_directory` on the mount) and
+give the agent that directory.
+
+The agent starts at the end of the files, so lines from before you connected
+aren't sent. It remembers where it was (in Docker, for as long as its
+container exists), so the agent restarting or picking up new configuration
+doesn't lose lines written meanwhile.
+
+### Server logs in Kubernetes
+
+A database in Kubernetes needs nothing in the wizard: the Kubernetes
+integration's node agent reads its pods' logs. It reads PostgreSQL containers,
+those named `postgres` or `postgresql` (the official image's usual name,
+CloudNativePG's, Zalando's and Bitnami's), apart from the rest:
+
+- It joins each entry's `DETAIL`, `HINT` and `STATEMENT` lines to the entry, and
+  reads its level, session, user and database. CloudNativePG's JSON lines are
+  read the same way.
+- It replaces values with `?` before the lines leave the node, as above.
+- Each line keeps the time the container runtime gave it: exact, in UTC, to the
+  nanosecond, so the server's `log_timezone` doesn't matter.
+
+The database's **Logs** tab shows its pods' lines, and its **Events** tab adds
+the events above from them.
+
+A cluster deployed before this gets it when you run **Deploy agent** for the
+cluster again, which updates the node agent's configuration.
+
+:::note[Managed databases]
+Logs from RDS, Aurora, Cloud SQL and Azure need a cloud integration, which
+isn't available yet.
+:::
 
 ### Query plans (optional)
 
