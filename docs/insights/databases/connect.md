@@ -147,7 +147,9 @@ monitors only the databases you connect, and nothing until you do.
 
 **New cluster.** In **Fleet → Deploy agent**, choose Kubernetes and tick
 **Database monitoring → Run the database agent**, then install the chart with
-the command the page gives you.
+the command the page gives you. **Read PostgreSQL server logs from pods**, on
+by default, is where the cluster's PostgreSQL logs are set up: see
+[Server logs in Kubernetes](#server-logs-in-kubernetes).
 
 **Cluster that already runs the chart.** Turn the database agent on in the
 existing release:
@@ -170,6 +172,11 @@ Deploy a host agent from **Fleet → Deploy agent** on the database server, or o
 any host that can reach it. Choose **Linux** to install it as a package, or
 **Docker** to run it as a container. It appears in the wizard's **Agent** list
 once it has connected.
+
+On the database server itself, tick **Database monitoring → A PostgreSQL server
+runs on this host**. The install command then lets the agent read PostgreSQL's
+log directory (`/var/log/postgresql` by default), for the
+[server logs](#server-logs-self-hosted).
 
 The same works for a managed database: a host agent in its network (for
 example a VM in the same Azure subscription, allowed through the server's
@@ -216,10 +223,10 @@ Tell the agent how to reach the database.
 | **Endpoint** | `host:port`, **as your applications connect to it**, for example `shop-pg.data.svc:5432` or the RDS endpoint. Using the same host name lets xScaler join your applications' database spans to this database. |
 | **Name** | How the database appears in xScaler: lowercase letters, digits and `-`. Suggested from the endpoint. |
 | **TLS** | **Require** for RDS, Aurora, Cloud SQL and Azure, and for any server that has TLS ([turn on SSL](#1d-turn-on-ssl-for-managed-databases) first). **Off** only for a self-hosted or in-cluster server without TLS. |
-| **Environment** | Optional. Defaults to the agent's environment. |
+| **Environment** | Under **More options**. Optional. Defaults to the agent's environment. |
 | **Connect to database** | The database the agent logs in to, where you created `pg_stat_statements` in Step 1 |
-| **Databases to monitor** | Optional. Leave empty to monitor every database on the server. |
-| **Other names** | Optional. Other host names applications use for it (Service aliases, a cluster endpoint), comma-separated. |
+| **Databases to monitor** | Under **More options**. Optional. Leave empty to monitor every database on the server. |
+| **Other names** | Under **More options**. Optional. Other host names applications use for it (Service aliases, a cluster endpoint), comma-separated. |
 
 **Kubernetes only:**
 
@@ -264,9 +271,15 @@ Choose what to collect, check the summary, and select **Connect database**.
 | Option | What it adds |
 |---|---|
 | **Query analytics** | The **Queries** tab: every statement's calls, latency, rows and I/O from `pg_stat_statements`, and session samples every 15 seconds. Needs the extension from Step 1. On by default. |
+| **Server logs** | Self-hosted, with **The agent runs on the database server** on. The **Logs** tab gets PostgreSQL's own log, and the **Events** tab its failed logins, refused connections, deadlocks, crashes and more. On by default: see [Server logs](#server-logs-self-hosted). For a database in Kubernetes, this line says what the cluster's node agents do. |
+
+Under **Advanced**:
+
+| Option | What it adds |
+|---|---|
 | **Query plans** | Plans for the top queries, from `EXPLAIN` as the monitoring user. Needs an extra grant: see [Query plans](#query-plans-optional). |
 | **Table and index metrics** | Size, scans and vacuum per table and index. The number of series grows with your schema. |
-| **Server logs** | Self-hosted only, with **The agent runs on the database server** on. The **Logs** tab gets PostgreSQL's own log, and the **Events** tab its failed logins, refused connections, deadlocks, crashes and more. See [Server logs](#server-logs-self-hosted). |
+| **Keep values in the server log** | See [Server logs](#server-logs-self-hosted). |
 
 **Collector configuration** expands the exact configuration the agent will run,
 if you want to review it.
@@ -348,67 +361,61 @@ Counts are every line in each minute. The events are matched on PostgreSQL's
 English messages, so a server with `lc_messages` set to another language reports
 none of them.
 
-In the wizard's last step, turn on **Server logs** and choose:
+There is nothing to fill in for them. After the first data, **Verify** reads
+PostgreSQL's own logging settings through the monitoring user (`log_destination`,
+`logging_collector`, `log_directory`, `log_filename`, `log_line_prefix` and
+`log_timezone`), and turns the reader on with what they say:
 
-- **Log format:** **Text** is PostgreSQL's default format with the packages'
-  line prefix (`%m [%p] ` upstream and on RHEL, `%m [%p] %q%u@%d ` on Debian
-  and Ubuntu). **JSON** is `log_destination = jsonlog`, PostgreSQL 15 or later.
-- **Log files:** the files on the server. The default is where the packages
-  write: `/var/log/postgresql/*.log` for text, `*.json` for JSON.
-- **Log time zone:** PostgreSQL's `log_timezone`, which `SHOW log_timezone;`
-  gives. PostgreSQL writes each time with only the zone's abbreviation
-  (`IST`, `EST`), which alone could mean more than one zone; read in the zone
-  you enter, every line is at its exact instant, across daylight saving
-  changes too. The portal then shows it in whatever time zone you view it in.
-  If the zone you entered isn't the server's, the **Logs** tab says so.
-- **Keep values in the log:** off by default. The agent then replaces string
-  and number literals, bound parameters, and the values PostgreSQL quotes in
-  errors (`Key (email)=(…)`, `Failing row contains (…)`) with `?` before
-  anything leaves the server. Turn it on only if your policy allows statement
-  values in your logs.
+- **Format:** JSON when PostgreSQL writes `jsonlog` (PostgreSQL 15 or later), else
+  its text log with the packages' line prefix (`%m [%p] ` upstream and on RHEL,
+  `%m [%p] %q%u@%d ` on Debian and Ubuntu).
+- **Files:** the logging collector's files, or on Debian and Ubuntu with the
+  collector off, the file `pg_ctlcluster` writes, such as
+  `/var/log/postgresql/postgresql-15-main.log`.
+- **Time zone:** `log_timezone`. PostgreSQL writes each time with only the
+  zone's abbreviation (`IST`, `EST`), which alone could mean more than one zone;
+  read in the server's zone, every line is at its exact instant, across daylight
+  saving changes too, and the portal shows it in whatever time zone you view it
+  in. If the server's zone changes later, the **Logs** tab says so; connect the
+  database again to pick it up.
 
-The wizard then shows two things to run.
+Verify shows what it found, for example *Server logs on: text,
+/var/log/postgresql/postgresql-15-main.log, times in Asia/Kolkata*. When the
+setup is one the agent can't read (a `csvlog`-only server, a custom
+`log_line_prefix`, or a log that goes to the journal), it says what to change.
 
-**1. What PostgreSQL logs.** The first line shows the zone to enter as **Log
-time zone**; the rest turn on slow statements, lock waits and checkpoints:
+**Keep values in the server log** (under **Advanced**) is off by default. The
+agent then replaces string and number literals, bound parameters, and the
+values PostgreSQL quotes in errors (`Key (email)=(…)`, `Failing row contains
+(…)`) with `?` before anything leaves the server. Turn it on only if your
+policy allows statement values in your logs.
+
+**The agent must be able to read the files.** It runs as its own user, so
+deploy it with **Database monitoring → A PostgreSQL server runs on this host**
+ticked (the install command's `--read-logs`). For an agent already installed,
+run its install command again with `--read-logs` and the directory:
+
+```bash
+curl -fsSL https://get.xscalerlabs.com/install.sh | sh -s -- \
+  --token <enrollment-token> --read-logs /var/log/postgresql
+```
+
+On Linux the agent's user joins the group of the log files (`adm` on Debian and
+Ubuntu); in Docker the directory is mounted read-only. If PostgreSQL itself runs
+in a container, write its log to a directory mounted from the server, at the
+same path in PostgreSQL's container (`logging_collector = on`, `log_directory`
+on the mount), and give the agent that directory.
+
+Worth having in PostgreSQL's own settings, for slow statements, lock waits and
+checkpoints in the log:
 
 ```sql
-SHOW log_timezone;
-
 ALTER SYSTEM SET log_min_duration_statement = '1s';
 ALTER SYSTEM SET log_lock_waits = on;
 ALTER SYSTEM SET log_checkpoints = on;
 ALTER SYSTEM SET log_autovacuum_min_duration = '1min';
 SELECT pg_reload_conf();
 ```
-
-For JSON it also sets `logging_collector`, `log_destination = 'jsonlog'`,
-`log_directory` and `log_file_mode = '0640'`. Turning on `logging_collector`
-needs a restart.
-
-**2. Let the agent read the files.** The agent runs as its own user, and can't
-read the log until it is given access:
-
-- **Package install:** the log directory's group can read its files (`adm` on
-  Debian and Ubuntu). Add the agent's user to it:
-
-  ```bash
-  sudo usermod -aG "$(stat -c %G /var/log/postgresql)" xscaler-collector \
-    && sudo systemctl restart xscaler-collector
-  ```
-
-- **Docker:** run the install command again with `--read-logs` and the
-  directory. The agent's container then mounts it read-only with the
-  directory's group:
-
-  ```bash
-  curl -fsSL https://get.xscalerlabs.com/install.sh | sh -s -- \
-    --token <enrollment-token> --platform docker --read-logs /var/log/postgresql
-  ```
-
-If PostgreSQL itself runs in a container, write its log to a directory mounted
-from the server (`logging_collector = on`, `log_directory` on the mount) and
-give the agent that directory.
 
 The agent starts at the end of the files, so lines from before you connected
 aren't sent. It remembers where it was (in Docker, for as long as its
@@ -418,22 +425,26 @@ doesn't lose lines written meanwhile.
 ### Server logs in Kubernetes
 
 A database in Kubernetes needs nothing in the wizard: the Kubernetes
-integration's node agent reads its pods' logs. It reads PostgreSQL containers,
-those named `postgres` or `postgresql` (the official image's usual name,
-CloudNativePG's, Zalando's and Bitnami's), apart from the rest:
+integration's node agents read its pods' logs, as **Fleet → Deploy agent** sets
+them under **Database monitoring**. With **Read PostgreSQL server logs from pods**
+on (the default), they read PostgreSQL containers, those named `postgres` or
+`postgresql` (the official image's usual name, CloudNativePG's, Zalando's and
+Bitnami's), apart from the rest:
 
 - It joins each entry's `DETAIL`, `HINT` and `STATEMENT` lines to the entry, and
   reads its level, session, user and database. CloudNativePG's JSON lines are
   read the same way.
-- It replaces values with `?` before the lines leave the node, as above.
+- It replaces values with `?` before the lines leave the node, as above, unless
+  **Keep values in the logs** is ticked.
 - Each line keeps the time the container runtime gave it: exact, in UTC, to the
   nanosecond, so the server's `log_timezone` doesn't matter.
 
 The database's **Logs** tab shows its pods' lines, and its **Events** tab adds
 the events above from them.
 
-A cluster deployed before this gets it when you run **Deploy agent** for the
-cluster again, which updates the node agent's configuration.
+The wizard's **Server logs** line says what the cluster's node agents do. A
+cluster deployed before this option existed gets it when you run **Deploy
+agent** for the cluster again, which updates the node agents' configuration.
 
 :::note[Managed databases]
 Logs from RDS, Aurora, Cloud SQL and Azure need a cloud integration, which
