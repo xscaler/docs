@@ -459,7 +459,15 @@ it (PostgreSQL 14 or later):
 
 ```sql
 GRANT pg_read_all_data TO xscaler_monitor;
+-- Clears the statistics of xscaler_monitor's own queries (no one else's), so plans skip them.
+SELECT pg_stat_statements_reset('xscaler_monitor'::regrole);
 ```
+
+The agent never runs `EXPLAIN` on its own monitoring queries. On a database it
+already monitored, though, `pg_stat_statements` still holds those queries from
+before, and after each agent restart the agent would try them once, leaving
+an `ERROR` in the server log. The reset clears only the monitoring user's
+entries; Query analytics leaves that user's statements out anyway.
 
 :::danger[This grant reads every table]
 `pg_read_all_data` lets the monitoring user `SELECT` from every table, view and
