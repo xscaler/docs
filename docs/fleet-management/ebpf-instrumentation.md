@@ -233,14 +233,14 @@ receivers:
 
 ### What links depends on the node's kernel
 
-OBI adds the header in one of two ways: from inside Go programs, or at the socket for any language. Some kernels allow only one of them. When neither applies to a call, OBI leaves the request unchanged and the call shows as a separate trace.
+OBI adds the header from inside Go programs, or at the socket for any language. On most nodes, including GKE's Container-Optimized OS, calls from every language link. Two kernel settings limit it. In both, OBI leaves the request unchanged and the call shows as a separate trace.
 
-| Node OS (examples) | Calls that link | Calls that stay separate |
+| Node kernel | What stays separate | Node agent log |
 |---|---|---|
-| Kernel in lockdown: Bottlerocket (EKS Auto Mode, Karpenter Bottlerocket nodes) | HTTP from any language; gRPC from languages other than Go | gRPC from Go programs |
-| Kernel where OBI turns socket propagation off: GKE Container-Optimized OS 6.12 | HTTP and gRPC from Go programs | Calls from other languages |
+| In lockdown, such as Bottlerocket (EKS Auto Mode, Karpenter Bottlerocket nodes) | gRPC calls from Go programs. HTTP from any language and gRPC from other languages link. | `Kernel in lockdown mode` |
+| In lockdown **and** a version that misreports socket byte counts (6.6.128+, 6.12.75+, 6.18.14+, until your distribution ships the kernel fix) | Every call: OBI can't load its correction under lockdown, so it turns header propagation off | `context propagation is disabled` |
 
-On a kernel that allows both, OBI can link calls from every language. The node agent's log says which way OBI is limited: `Kernel in lockdown mode` for the first case, `context propagation is disabled: the BPF compensation is ineffective` for the second.
+Spans and RED metrics are recorded either way; only the link between caller and called service is missing.
 
 Without propagation, every call OBI traces starts a trace of its own: the service map then shows callers as "untraced callers", and a request's path can't be followed across services.
 
