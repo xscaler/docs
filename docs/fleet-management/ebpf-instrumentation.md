@@ -216,6 +216,38 @@ You should also see server/client spans for the same traffic in the [Traces](/tr
 
 ---
 
+## Linking calls into one trace
+
+For a call between two services to appear in one trace, the called service's span needs its caller's trace context. OBI passes it on by adding a W3C `traceparent` header to each outgoing request. The configuration xScaler Labs generates turns this on:
+
+```yaml
+receivers:
+  obi:
+    ebpf:
+      context_propagation: headers
+```
+
+- **What it changes:** OBI adds the header to outgoing **plaintext HTTP** requests and **gRPC (HTTP/2)** streams. A request that already carries a `traceparent` (from an SDK, a proxy or a service mesh) is left as it is.
+- **What it generally doesn't cover:** TLS traffic, since OBI can't add a header to encrypted bytes on the wire. Calls over TLS still have their spans and RED metrics; they show as separate traces.
+- **What it doesn't use:** TCP-option propagation (`tcp`). Proxies and load balancers drop or reset connections that carry an unknown TCP option.
+
+### What links depends on the node's kernel
+
+OBI adds the header in one of two ways: from inside Go programs, or at the socket for any language. Some kernels allow only one of them. When neither applies to a call, OBI leaves the request unchanged and the call shows as a separate trace.
+
+| Node OS (examples) | Calls that link | Calls that stay separate |
+|---|---|---|
+| Kernel in lockdown: Bottlerocket (EKS Auto Mode, Karpenter Bottlerocket nodes) | HTTP from any language; gRPC from languages other than Go | gRPC from Go programs |
+| Kernel where OBI turns socket propagation off: GKE Container-Optimized OS 6.12 | HTTP and gRPC from Go programs | Calls from other languages |
+
+On a kernel that allows both, OBI can link calls from every language. The node agent's log says which way OBI is limited: `Kernel in lockdown mode` for the first case, `context propagation is disabled: the BPF compensation is ineffective` for the second.
+
+Without propagation, every call OBI traces starts a trace of its own: the service map then shows callers as "untraced callers", and a request's path can't be followed across services.
+
+Clusters connected before this setting existed get it when you choose **Update the agent configuration** on the cluster.
+
+---
+
 ## Kubernetes labels (`k8s.*`) and RBAC
 
 Attributes like `k8s_namespace_name` and `k8s_pod_name` on OBI metrics and spans come from OBI's **Kubernetes metadata informer** (enabled by `attributes.kubernetes.enable: "true"`). The informer needs RBAC to read cluster metadata:
